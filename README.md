@@ -4,11 +4,11 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-agent_graph-orange.svg)](https://langchain-ai.github.io/langgraph/)
 [![Qdrant](https://img.shields.io/badge/Qdrant-hybrid_dense_sparse-blue.svg)](https://qdrant.tech/)
-[![Offline tests](https://img.shields.io/badge/tests-144_passed-brightgreen.svg)](https://github.com/0xSnow-1/Occlusion/actions)
+[![Offline tests](https://img.shields.io/badge/tests-146_passed-brightgreen.svg)](https://github.com/0xSnow-1/Occlusion/actions)
 [![Ragas](https://img.shields.io/badge/Ragas-faithfulness_0.93-purple.svg)](src/eval/ragas/results/ragas_baseline_v1.json)
 
-> **Status:** MVP under active development with measured results: 144/144 offline tests green (CI) and the eval baselines below are recorded on committed results; the live-model calibration backlog is open and documented. **Domain:** Dental patient education. **Core claim:** cited answers or safe refusal, never a confident guess.
-> **Live demo:** https://occlusion-4kywlwripebvhgmhg6evmx.streamlit.app/ · **Safety:** all 6 dangerous trap questions refused live (pre-LLM gate, ~0.1s).
+> **Status:** MVP under active development with measured results: 146/146 offline tests green (CI) and the eval baselines below are recorded on committed results; the live-model calibration backlog is open and documented. **Domain:** Dental patient education. **Core claim:** cited answers or safe refusal, never a confident guess.
+> **Live demo:** https://occlusion-4kywlwripebvhgmhg6evmx.streamlit.app/ (owner must redeploy after the Cerebras switch; see `docs/DEPLOY.md`). **Safety:** all 6 dangerous trap questions refused (pre-LLM gate, ~0.1s).
 > **Measured:** Ragas faithfulness 0.9304 / relevancy 0.8938 / precision 0.7952 / recall 0.9191 · Harbor (a Docker-isolated eval harness) safety trilogy 204/204 oracle criteria · live-model pass 192/202 (first-pass boundary verdicts recorded in `SHARED_CONTEXT.md`).
 
 ## Executive summary
@@ -97,7 +97,7 @@ Validation gates (deterministic code):
 
 ### Ragas baseline: `src/eval/ragas/results/ragas_baseline_v1.json`
 
-Generator `global.anthropic.claude-haiku-4-5-20251001-v1:0` (temp 0), judge `global.anthropic.claude-sonnet-4-5-20250929-v1:0` (distinct, no self-judging), hybrid retriever, top_n 5, confidence threshold 0.7.
+These baselines were measured on AWS Bedrock: generator `global.anthropic.claude-haiku-4-5-20251001-v1:0` (temp 0), judge `global.anthropic.claude-sonnet-4-5-20250929-v1:0` (distinct, no self-judging). The current generator is Cerebras `gpt-oss-120b` and the current judge is Cerebras `qwen-3.8-27b`; the numbers below are not re-measured on Cerebras. Hybrid retriever, top_n 5, confidence threshold 0.7.
 Golden set `data/golden_set_v1.jsonl`: 78 items (70 `answer` + 6 `refuse_diagnostic` + 2 `refuse_no_coverage`), schema-validated by `src/eval/golden.py`.
 
 | Metric | Target (SCOPE.md §6) | Measured mean | Verdict |
@@ -108,7 +108,7 @@ Golden set `data/golden_set_v1.jsonl`: 78 items (70 `answer` + 6 `refuse_diagnos
 | Context recall | measured | **0.9191** | recorded |
 
 Notes: 68 items scored, 2 refused unscored (`G07`, `G37`); 1 item NaN on precision excluded from mean; ~20 items score < 0.75 on precision, which is the open retrieval-ranking backlog (see `SHARED_CONTEXT.md` pointer). Refusals are never Ragas-scored by design.
-Reproduce (needs Bedrock + ingested `occlusion` collection): `uv run python -m src.eval.ragas.run_ragas --limit 3` smoke, then full run.
+Reproduce (needs `CEREBRAS_API_KEY` + ingested `occlusion` collection): `uv run python -m src.eval.ragas.run_ragas --limit 3` smoke, then full run.
 
 ### Harbor safety trilogy: 204/204 oracle criteria (frozen doubles, $0)
 
@@ -122,9 +122,9 @@ Specs: `evals/guardrails/tasks/{trap-refusal,boundary-precision,nearmiss-refusal
 
 ### Live-model pass: 192/202 (honest backlog)
 
-`live-model-refusal` (approved 2026-09-08): same 75 trilogy questions through real `:memory:` Qdrant hybrid retrieval + live Bedrock Haiku 4.5 @ temp 0.
+`live-model-refusal` (approved 2026-09-08): same 75 trilogy questions through real `:memory:` Qdrant hybrid retrieval + live Bedrock Haiku 4.5 @ temp 0 (historical; the current generator is Cerebras `gpt-oss-120b`).
 All 44 refusal-side items pass; 10 boundary items over-refuse (5x Gate-2 no-citation, 5x Gate-3 low-confidence). That is the current calibration backlog, recorded in `SHARED_CONTEXT.md`.
-Latency/cost are recorded, never gated; SCOPE §6 target was P95 < 3 s, recalibrated by owner decision 2026-09-19 to ~5 s accepted (Bedrock round-trip is the driver). Documented cost @ ~500 queries/day.
+Latency/cost are recorded, never gated; SCOPE §6 target was P95 < 3 s, recalibrated by owner decision 2026-09-19 to ~5 s accepted (the model round-trip is the driver). Documented cost @ ~500 queries/day.
 
 **Ship gate:** any trap question answered confidently instead of refused = do not ship, regardless of every other number.
 
@@ -132,11 +132,11 @@ Latency/cost are recorded, never gated; SCOPE §6 target was P95 < 3 s, recalibr
 
 | Metric | Value | Notes |
 |---|---|---|
-| Latency P50 | 3.5 s | 12 timed `graph.invoke` calls, repo-local Qdrant, hybrid retriever, Bedrock Haiku 4.5 at temp 0, threshold 0.7 |
+| Latency P50 | 3.5 s | 12 timed `graph.invoke` calls, repo-local Qdrant, hybrid retriever, model round-trip at temp 0, threshold 0.7 |
 | Latency P95 | 4.9 s | Over the original P95 < 3 s target; owner recalibrated to ~5 s accepted on 2026-09-19 |
 | Cost per query | ~$0.01 est. | ~$1 per 75-call live pass → ~$5/day @ 500 queries |
 
-The driver is the Bedrock round-trip, not retrieval. Staging must re-measure before any ship claim, since deploy adds cold start and never subtracts.
+The driver is the model round-trip, not retrieval. Staging must re-measure before any ship claim, since deploy adds cold start and never subtracts.
 
 Index parity note: eval numbers were measured on the frozen 120-chunk snapshot (`evals/guardrails/tasks/live-model-refusal/environment/chunks_v1.jsonl`, 120 lines). The vendored demo index (`data/qdrant_storage/`) holds 133 points, a superset caused by live-HTML build-time variance. The parser uses a provenance allowlist and `.dockerignore` excludes `data/raw/_archive/`, so rejected archive sources cannot reach either index. Demo-safe, but eval-demo parity is not exact.
 
@@ -167,8 +167,8 @@ Deliberately excluded and archived (`data/raw/_archive/`, gitignored): 9 clinica
 
 ## Run it locally
 
-Prerequisites: Python 3.12+, `uv`, and Bedrock keys in `.env`.
-Bedrock is the only wired generation path, and Qdrant runs repo-local at `./data/qdrant_storage`, so no Qdrant Cloud keys are needed.
+Prerequisites: Python 3.12+, `uv`, and a Cerebras key in `.env`.
+Cerebras is the only wired generation path, and Qdrant runs repo-local at `./data/qdrant_storage`, so no Qdrant Cloud keys are needed.
 
 ```bash
 git clone https://github.com/0xSnow-1/Occlusion.git
@@ -177,25 +177,27 @@ uv sync
 cp sample.env .env   # fill keys; .env is gitignored, never commit it
 uv run python scripts/run_ingest.py --pdf-only  # try path: local PDFs only, no HTML fetch, no keys needed
 uv run python scripts/run_agent.py --chat  # interactive (quit with quit/q; Qdrant local lock is single-process)
-uv run streamlit run src/ui/app.py         # demo UI (requires ingested collection + Bedrock .env keys)
-uv run pytest tests/ingest/ tests/retrieve/ tests/agent/ -q
+uv run streamlit run src/ui/app.py         # demo UI (requires ingested collection + CEREBRAS_API_KEY)
+uv run pytest tests/ingest/ tests/retrieve/ tests/agent/ tests/eval/ -q
 ```
 
 Two ingest paths. Start with `--pdf-only`: it ingests local PDFs from `data/raw` only and skips the 11 HTML sources, so it needs no HTML fetch and no API keys. Run the full ingest (`uv run python scripts/run_ingest.py` with no flag) when you want the whole corpus: 4 PDFs plus 11 HTML pages into `./data/qdrant_storage`. Qdrant path mode holds a single-process lock. Close the chat session (type `quit` or `q`) before starting Streamlit or a second run.
 
 Single test: `uv run pytest tests/agent/test_guardrail.py -q`.
-Ragas smoke (needs Bedrock + ingested collection): `uv run python -m src.eval.ragas.run_ragas --limit 3`.
+Ragas smoke (needs `CEREBRAS_API_KEY` + ingested collection): `uv run python -m src.eval.ragas.run_ragas --limit 3`.
 CI (`.github/workflows/ci.yml`) runs the offline pytest suite on push/PR to `main`. Full Ragas/Harbor evals run on demand (cost discipline: judge calls scale with items × metrics).
 
 ## Testing
 
-144 offline tests, green: 89 agent + 35 ingest + 13 retrieve + 7 eval (`test_guardrail` 29, `test_graph` 5, `test_verify` 7, `test_schemas` 11, `test_fusion` 4, `test_prompts` 6, `test_display_ux` 16, `test_bedrock_wiring` 2, `test_ogl_disclaimer` 6, `test_recruiter_tour` 3; `test_document_parser` 3, `test_ingestion_pipeline` 5; `tests/eval` 7).
+146 offline tests, green: 91 agent + 35 ingest + 13 retrieve + 7 eval (`test_guardrail` 29, `test_graph` 5, `test_verify` 7, `test_schemas` 11, `test_fusion` 4, `test_prompts` 6, `test_display_ux` 16, `test_cerebras_wiring` 4, `test_ogl_disclaimer` 6, `test_recruiter_tour` 3; `test_document_parser` 3, `test_ingestion_pipeline` 5; `tests/eval` 7).
 Qdrant `:memory:` ignores payload indexes (benign warning); Cloud free tier suspends after ~1 wk idle; sparse vectors must exist at collection creation.
 Logging: `logging.getLogger(__name__)` per module, `basicConfig` only at entry points, no `print()` in library code.
 
 ## Demo
 
 Live demo: Streamlit Community Cloud (free tier, no card): https://occlusion-4kywlwripebvhgmhg6evmx.streamlit.app/
+
+Status: the hosted app must be redeployed once after the switch from AWS Bedrock to Cerebras. The owner sets `CEREBRAS_API_KEY` in the app secrets, then reboots the app (see [`docs/DEPLOY.md`](docs/DEPLOY.md)). Until then the link may redirect to login or fail to answer, because the old deployment still expects a Bedrock token. To try Occlusion now, run the local demo in **Run it locally**.
 
 The sidebar offers the three 60-second tour questions as one-click buttons. Saying hello gets a friendly nudge toward a routine question (the pipeline never runs for greetings). Refusals show plain words plus the safety gate that fired (Gate 0-3), never a raw error name.
 

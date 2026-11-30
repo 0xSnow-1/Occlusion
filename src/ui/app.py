@@ -8,7 +8,7 @@ no multi-turn memory enters the graph.
 
 Run locally:  `uv run streamlit run src/ui/app.py`
 Requires: ingested collection (`uv run python scripts/run_ingest.py` first)
-and Bedrock credentials in `.env` (`AWS_BEARER_TOKEN_BEDROCK`).
+and Cerebras credentials in `.env` (`CEREBRAS_API_KEY`).
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from src.agent.graph import build_graph
+from src.agent.llm import DEFAULT_MODEL_ID, build_llm as build_provider_llm
 from src.ingest.vector_store import VectorStore
 from src.retrieve import make_retriever
 
@@ -39,10 +40,7 @@ logger = logging.getLogger(__name__)
 COLLECTION_NAME = "occlusion"
 QDRANT_PATH = "./data/qdrant_storage"
 CONFIDENCE_THRESHOLD = 0.7
-BEDROCK_MODEL_ID = os.getenv(
-    "BEDROCK_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-)
-BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-1")
+MODEL_ID = os.getenv("CEREBRAS_MODEL_ID", DEFAULT_MODEL_ID)
 
 OGL_ATTRIBUTION = (
     "Contains public sector information licensed "
@@ -157,23 +155,13 @@ def refusal_caption(reason: str, state: dict) -> str:
 
 
 def build_llm():
-    """Build the Bedrock chat model, forwarding the bearer token explicitly.
+    """Build the Cerebras chat model (OpenAI-compatible, temperature 0).
 
-    botocore's default credential chain has no bearer-token provider and
-    langchain-aws does not auto-read AWS_BEARER_TOKEN_BEDROCK, so without
-    this kwarg every generation fails with NoCredentialsError and the graph
-    fail-closes every routine question at Gate 2 (pinned by
-    tests/agent/test_bedrock_wiring.py). The key stays in the environment —
-    never hardcoded, never logged.
+    Delegates to `src.agent.llm.build_llm`; `CEREBRAS_API_KEY` stays in the
+    environment, never hardcoded, never logged. The key is passed explicitly
+    because `ChatOpenAI` otherwise falls back to `OPENAI_API_KEY`.
     """
-    from langchain_aws import ChatBedrockConverse
-
-    return ChatBedrockConverse(
-        model=BEDROCK_MODEL_ID,
-        region_name=BEDROCK_REGION,
-        temperature=0,
-        bedrock_api_key=os.getenv("AWS_BEARER_TOKEN_BEDROCK"),
-    )
+    return build_provider_llm()
 
 
 @st.cache_resource(show_spinner="Connecting to knowledge base…")
@@ -325,7 +313,7 @@ def main() -> None:
         logger.error("Pipeline init failed: %s: %s", type(exc).__name__, exc)
         st.error(
             "The assistant could not start. "
-            "Check that the Qdrant collection is ingested and Bedrock "
+            "Check that the Qdrant collection is ingested and Cerebras "
             f"credentials are set. Details: `{exc}`"
         )
         st.stop()
@@ -335,7 +323,7 @@ def main() -> None:
         st.write(
             f"**{points}** knowledge-base chunks · hybrid retrieval (SPLADE + dense, RRF)"
         )
-        st.write(f"Model `{BEDROCK_MODEL_ID}` @ temperature 0")
+        st.write(f"Model `{MODEL_ID}` @ temperature 0")
         st.write(f"Refusal threshold `{CONFIDENCE_THRESHOLD:.2f}`")
         if st.button("Clear conversation"):
             st.session_state.messages = []

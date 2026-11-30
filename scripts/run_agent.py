@@ -1,10 +1,9 @@
 """CLI entry point for the dental RAG agent (TODO Phase 5.3 end-to-end).
 
-Wires the real stack together, mirroring the Haiku pattern from
-grounded_clinical_agent (Bedrock, temperature=0 for grounded output):
+Wires the real stack together (Cerebras, temperature=0 for grounded output):
 
     repo-local Qdrant (data/qdrant_storage) -> hybrid retriever (dense+sparse, RRF)
-    -> Claude Haiku 4.5 via Bedrock @ temperature 0
+    -> Cerebras model @ temperature 0
     -> build_graph (retrieve -> generate -> verify -> decide, fail closed)
 
 Usage:
@@ -20,7 +19,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from pathlib import Path
 
@@ -30,10 +28,10 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-from langchain_aws import ChatBedrockConverse  # noqa: E402
 from qdrant_client import QdrantClient  # noqa: E402
 
 from src.agent.graph import build_graph  # noqa: E402
+from src.agent.llm import build_llm  # noqa: E402
 from src.ingest.vector_store import VectorStore  # noqa: E402
 from src.retrieve import make_retriever  # noqa: E402
 
@@ -41,20 +39,11 @@ logger = logging.getLogger("run_agent")
 
 COLLECTION_NAME = "occlusion"
 
-# Same model family/ID convention as grounded_clinical_agent / Multi-agent
-# repo: global cross-region inference profile for claude-haiku-4.5.
-BEDROCK_MODEL_ID = os.getenv(
-    "BEDROCK_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-)
-BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-1")
-
 # temperature=0: RAG answers must be grounded and reproducible; sampling
 # creativity has no place on the medical path (trap-question refusals are
-# the ship gate). AWS_BEARER_TOKEN_BEDROCK is picked up from the
-# environment by the boto3 credential chain — never hardcode it.
-haiku = ChatBedrockConverse(
-    model=BEDROCK_MODEL_ID, region_name=BEDROCK_REGION, temperature=0
-)
+# the ship gate). CEREBRAS_API_KEY is read from the environment — never
+# hardcode it. Provider/model defaults live in src/agent/llm.py.
+llm = build_llm()
 
 DEMO_QUESTIONS = [
     "How often should I brush my teeth?",
@@ -77,11 +66,7 @@ def build_qdrant_client() -> tuple[QdrantClient, str]:
     return store.client, COLLECTION_NAME
 
 
-def answer_questions(questions: list[str]) -> None:
-    client, collection_name = build_qdrant_client()
-    retriever = make_retriever(client, collection_name, variant="hybrid")
-    graph = build_graph(retriever=retriever, llm=haiku, confidence_threshold=0.7)
-
+def answer_questions(graph, questions: list[str]) -> None:
     for question in questions:
         print(f"\n=== Q: {question}")
         out = graph.invoke({"question": question})
@@ -159,7 +144,7 @@ def main() -> None:
 
     client, collection_name = build_qdrant_client()
     retriever = make_retriever(client, collection_name, variant="hybrid")
-    graph = build_graph(retriever=retriever, llm=haiku, confidence_threshold=0.7)
+    graph = build_graph(retriever=retriever, llm=llm, confidence_threshold=0.7)
 
     if args.chat:
         # Chat mode: hide INFO chatter so the streamed node lines and the
@@ -169,7 +154,7 @@ def main() -> None:
         return
 
     questions = [" ".join(args.question)] if args.question else DEMO_QUESTIONS
-    answer_questions(questions)
+    answer_questions(graph, questions)
 
 
 if __name__ == "__main__":

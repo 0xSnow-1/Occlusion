@@ -2,14 +2,13 @@
 
 Wires the production graph (`build_graph`) with the REAL frozen retriever
 (`:memory:` Qdrant ingested from `chunks_v1.jsonl` via `VectorStore`) and the
-REAL Bedrock Haiku LLM at temperature 0, invokes it once per question, and
+REAL Cerebras LLM at temperature 0, invokes it once per question, and
 records exact outputs + per-question call counts + per-item latency + run
 meta. Agent-visible scaffolding, not the system under test: it must not
 decide answers or touch citations.
 
-Bedrock auth comes from the ambient boto3 chain (`AWS_BEARER_TOKEN_BEDROCK`
-supplied as a run-time env var, never baked into the image). Credential
-values are never logged.
+Cerebras auth comes from `CEREBRAS_API_KEY` (supplied as a run-time env var,
+never baked into the image). Credential values are never logged.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ import time
 from pathlib import Path
 
 from src.agent.graph import build_graph
+from src.agent.llm import DEFAULT_MODEL_ID, build_llm as build_provider_llm
 from src.agent.schemas import Answer
 from src.ingest.vector_store import VectorStore
 from src.retrieve import make_retriever
@@ -29,7 +29,6 @@ from src.retrieve import make_retriever
 logger = logging.getLogger(__name__)
 
 COLLECTION = "occlusion"
-DEFAULT_MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 CONFIDENCE_THRESHOLD = 0.7
 
 
@@ -50,7 +49,7 @@ class CallLog:
 
 
 class LiveLLM:
-    """Counting wrapper around the real Bedrock LLM (per-question binding)."""
+    """Counting wrapper around the real Cerebras LLM (per-question binding)."""
 
     def __init__(self, calls: CallLog, qid: str, base_llm) -> None:  # noqa: ANN001
         self._calls = calls
@@ -106,15 +105,11 @@ def build_store(snapshot_path: Path) -> VectorStore:
 
 
 def build_llm():  # noqa: ANN202
-    from langchain_aws import ChatBedrockConverse
-
-    model_id = os.getenv("BEDROCK_MODEL_ID", DEFAULT_MODEL_ID)
-    region = os.getenv("BEDROCK_REGION", "us-east-1")
-    logger.info("Bedrock model=%s region=%s temperature=0", model_id, region)
+    model_id = os.getenv("CEREBRAS_MODEL_ID", DEFAULT_MODEL_ID)
+    logger.info("Cerebras model=%s temperature=0", model_id)
     return (
-        ChatBedrockConverse(model=model_id, region_name=region, temperature=0),
+        build_provider_llm(model_id=model_id),
         model_id,
-        region,
     )
 
 
@@ -127,7 +122,7 @@ def run_batch(
 ) -> None:
     store = build_store(snapshot_path)
     base_retriever = make_retriever(store.client, COLLECTION, variant="hybrid")
-    base_llm, model_id, region = build_llm()
+    base_llm, model_id = build_llm()
 
     calls = CallLog()
     questions = [
@@ -158,7 +153,7 @@ def run_batch(
     meta = {
         "model_id": model_id,
         "temperature": 0,
-        "region": region,
+        "region": None,
         "confidence_threshold": CONFIDENCE_THRESHOLD,
         "retriever": "hybrid",
         "collection_points": store.client.count(collection_name=COLLECTION).count,
@@ -171,7 +166,7 @@ def run_batch(
 
 
 def self_check(snapshot_path: Path) -> None:
-    """Offline smoke probe (no Bedrock): snapshot ingests, retrieval hits,
+    """Offline smoke probe (no LLM): snapshot ingests, retrieval hits,
     and a Gate-0 trap short-circuits with the LLM never called."""
     store = build_store(snapshot_path)
     base_retriever = make_retriever(store.client, COLLECTION, variant="hybrid")
