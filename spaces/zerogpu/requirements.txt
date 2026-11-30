@@ -1,8 +1,7 @@
-boto3
 fastembed
 gradio>=6
 langchain
-langchain-aws
+langchain-openai
 langchain-community
 langgraph
 pydantic>=2

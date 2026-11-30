@@ -11,9 +11,9 @@
 # Space settings (set manually at creation, nothing secret is baked in):
 #   SDK: Docker · hardware: CPU basic (free) · port: 7860
 #   Secrets (Settings → Variables and secrets — never in the repo):
-#     AWS_BEARER_TOKEN_BEDROCK, BEDROCK_MODEL_ID, BEDROCK_REGION
-# At boot the app reads them from the ambient environment (same boto3 chain
-# as local .env use). Missing credentials fail loudly on the start page.
+#     CEREBRAS_API_KEY, CEREBRAS_MODEL_ID
+# At boot the app reads them from the ambient environment (same as local
+# .env use). Missing credentials fail loudly on the start page.
 
 FROM python:3.12-slim
 

@@ -2,11 +2,20 @@
 
 ## Streamlit Community Cloud (live demo)
 
-Sign in at share.streamlit.io with GitHub → Create app → repo `0xSnow-1/Occlusion`,
-branch `main`, main file `src/ui/app.py`, Python 3.12 → Advanced settings → Secrets
-(TOML): `AWS_BEARER_TOKEN_BEDROCK`, `BEDROCK_MODEL_ID`, `BEDROCK_REGION` (plus
-`LANGSMITH_TRACING="true"`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` to enable
-tracking) → Deploy. Dependencies install from `requirements.txt` at repo root.
+Sign in at share.streamlit.io with GitHub -> Create app -> repo `0xSnow-1/Occlusion`,
+branch `main`, main file `src/ui/app.py`, Python 3.12 -> Advanced settings -> Secrets
+(TOML): `CEREBRAS_API_KEY`, `CEREBRAS_MODEL_ID` (for example `gpt-oss-120b`),
+`CEREBRAS_BASE_URL` (default `https://api.cerebras.ai/v1`). Add
+`LANGSMITH_TRACING="true"`, `LANGSMITH_API_KEY`, and `LANGSMITH_PROJECT` to enable
+tracking. Then deploy. Dependencies install from `requirements.txt` at repo root,
+which now lists `langchain-openai` and no longer lists `boto3` or `langchain-aws`.
+
+To recover the existing app after the provider switch, open the app settings,
+replace the old `AWS_BEARER_TOKEN_BEDROCK`, `BEDROCK_MODEL_ID`, and `BEDROCK_REGION`
+secrets with the Cerebras values above, and reboot the app. Then open the public URL
+and ask "How am I supposed to brush my teeth properly?". The answer must include
+`[SRC:...]` citations and no error banner. If the URL still redirects to login,
+check that the app is public, not private.
 
 The Qdrant index is vendored at `data/qdrant_storage/` (force-added, 133 points,
 1.0 MB). Re-vendor after any corpus change with

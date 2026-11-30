@@ -28,6 +28,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from src.agent.graph import build_graph
+from src.agent.llm import DEFAULT_MODEL_ID, build_llm
 from src.ingest.vector_store import VectorStore
 from src.retrieve import make_retriever
 
@@ -37,10 +38,7 @@ ROOT = Path(__file__).resolve().parents[2]
 QDRANT_PATH = str(ROOT / "data" / "qdrant_storage")
 COLLECTION_NAME = "occlusion"
 CONFIDENCE_THRESHOLD = 0.7
-BEDROCK_MODEL_ID = os.getenv(
-    "BEDROCK_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-)
-BEDROCK_REGION = os.getenv("BEDROCK_REGION", "us-east-1")
+MODEL_ID = os.getenv("CEREBRAS_MODEL_ID", DEFAULT_MODEL_ID)
 
 # Duplicated from src/ui/app.py (canonical copy) to avoid importing streamlit.
 OGL_ATTRIBUTION = (
@@ -87,8 +85,6 @@ def get_pipeline():
     with _pipeline_lock:
         if _pipeline is not None:
             return _pipeline
-        from langchain_aws import ChatBedrockConverse
-
         store = VectorStore(
             collection_name=COLLECTION_NAME, qdrant_url=QDRANT_PATH
         )
@@ -98,9 +94,7 @@ def get_pipeline():
                 "Vendor a prebuilt index (see spaces/zerogpu)."
             )
         retriever = make_retriever(store.client, COLLECTION_NAME, variant="hybrid")
-        llm = ChatBedrockConverse(
-            model=BEDROCK_MODEL_ID, region_name=BEDROCK_REGION, temperature=0
-        )
+        llm = build_llm()
         graph = build_graph(
             retriever=retriever,
             llm=llm,
@@ -209,7 +203,7 @@ def build_demo() -> gr.Blocks:
         _, points = get_pipeline()
         about = (
             f"**{points}** knowledge-base chunks · hybrid retrieval (SPLADE + dense, RRF) · "
-            f"model `{BEDROCK_MODEL_ID}` @ temperature 0 · "
+            f"model `{MODEL_ID}` @ temperature 0 · "
             f"refusal threshold `{CONFIDENCE_THRESHOLD:.2f}`"
         )
     except Exception as exc:
@@ -219,7 +213,7 @@ def build_demo() -> gr.Blocks:
             gr.Markdown(DISCLAIMER)
             gr.Markdown(
                 "⚠️ The assistant could not start. Check that the Qdrant "
-                f"collection is ingested and Bedrock credentials are set. Details: `{exc}`"
+                f"collection is ingested and Cerebras credentials are set. Details: `{exc}`"
             )
         return demo
     with gr.Blocks(title="Occlusion — Dental FAQ") as demo:

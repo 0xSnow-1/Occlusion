@@ -2,12 +2,11 @@
 # (installs from this file, not pyproject). Mirrors spaces/zerogpu/requirements.txt
 # with streamlit instead of gradio, plus FastAPI and uvicorn.
 # Deliberately lean: no torch stack (embeddings are fastembed-only), no eval/dev packages.
-boto3
 beautifulsoup4
 fastapi
 fastembed
 langchain
-langchain-aws
+langchain-openai
 langchain-community
 langgraph
 pydantic>=2

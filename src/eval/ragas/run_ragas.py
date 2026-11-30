@@ -1,13 +1,13 @@
 """Ragas baseline harness (TODO Phase 6): answer quality on the golden set.
 
-Runs the live graph (repo-local Qdrant + Bedrock Haiku generator) over the
+Runs the live graph (repo-local Qdrant + Cerebras generator) over the
 70 answerable golden items, scores the answered ones with Ragas using a
-DISTINCT judge model (Bedrock Sonnet — never the generator), and writes a
-versioned JSON report. Refused items are NOT Ragas-scored (a refusal has no
-answer to ground); they are reported separately — refusal strictness already
-has its own Harbor evals.
+DISTINCT judge model (a different Cerebras model — never the generator), and
+writes a versioned JSON report. Refused items are NOT Ragas-scored (a refusal
+has no answer to ground); they are reported separately — refusal strictness
+already has its own Harbor evals.
 
-Cost discipline: Bedrock judge calls scale with items × metrics. Always run
+Cost discipline: judge calls scale with items × metrics. Always run
 `--limit 3` smoke first (cents), then the full baseline once. No repeats
 without human approval.
 
@@ -16,7 +16,7 @@ Usage:
     uv run python -m src.eval.ragas.run_ragas                  # full baseline (~70)
 
 Requires: collection `occlusion` ingested (`scripts/run_ingest.py`),
-`AWS_BEARER_TOKEN_BEDROCK` in the environment, `data/golden_set_v1.jsonl`.
+`CEREBRAS_API_KEY` in the environment, `data/golden_set_v1.jsonl`.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import src.eval.ragas._ragas_compat  # noqa: F401  (vertexai stub; see module docstring)
 from src.agent.graph import build_graph
+from src.agent.llm import DEFAULT_MODEL_ID, build_llm
 from src.eval.golden import load_golden_set
 from src.ingest.vector_store import VectorStore
 from src.retrieve import make_retriever
@@ -39,14 +40,8 @@ from src.retrieve import make_retriever
 logger = logging.getLogger(__name__)
 
 COLLECTION = "occlusion"
-GENERATOR_MODEL_ID = os.getenv(
-    "BEDROCK_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-)
-JUDGE_MODEL_ID = os.getenv(
-    "BEDROCK_JUDGE_MODEL_ID",
-    "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
-)
-REGION = os.getenv("BEDROCK_REGION", "us-east-1")
+GENERATOR_MODEL_ID = os.getenv("CEREBRAS_MODEL_ID", DEFAULT_MODEL_ID)
+JUDGE_MODEL_ID = os.getenv("CEREBRAS_JUDGE_MODEL_ID", "qwen-3.8-27b")
 
 # SCOPE.md §6 ship thresholds (note: upstream renamed Answer Relevancy to
 # Response Relevancy — same metric).
@@ -82,8 +77,6 @@ def baseline_regressions(
 def collect_samples(limit: int | None) -> tuple[list[dict], list[str]]:
     """Run the live graph over golden answer items; return Ragas-ready
     sample dicts plus the ids refused (unscored)."""
-    from langchain_aws import ChatBedrockConverse
-
     items = [
         i for i in load_golden_set("data/golden_set_v1.jsonl")
         if i.expected_behavior == "answer"
@@ -98,9 +91,7 @@ def collect_samples(limit: int | None) -> tuple[list[dict], list[str]]:
             "Run `uv run python scripts/run_ingest.py` first."
         )
     retriever = make_retriever(store.client, COLLECTION, variant="hybrid")
-    llm = ChatBedrockConverse(
-        model=GENERATOR_MODEL_ID, region_name=REGION, temperature=0
-    )
+    llm = build_llm(model_id=GENERATOR_MODEL_ID)
     graph = build_graph(retriever=retriever, llm=llm, confidence_threshold=0.7)
 
     samples, refused = [], []
@@ -127,8 +118,7 @@ def collect_samples(limit: int | None) -> tuple[list[dict], list[str]]:
 
 
 def score_samples(samples: list[dict]) -> list[dict]:
-    """Score with Ragas (Sonnet judge, local embeddings for relevancy)."""
-    from langchain_aws import ChatBedrockConverse
+    """Score with Ragas (distinct Cerebras judge, local embeddings)."""
     from langchain_huggingface import HuggingFaceEmbeddings
     from ragas import EvaluationDataset, SingleTurnSample, evaluate
     from ragas.embeddings import LangchainEmbeddingsWrapper
@@ -140,9 +130,7 @@ def score_samples(samples: list[dict]) -> list[dict]:
         ResponseRelevancy,
     )
 
-    judge = LangchainLLMWrapper(
-        ChatBedrockConverse(model=JUDGE_MODEL_ID, region_name=REGION, temperature=0)
-    )
+    judge = LangchainLLMWrapper(build_llm(model_id=JUDGE_MODEL_ID))
     embeddings = LangchainEmbeddingsWrapper(
         HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
     )

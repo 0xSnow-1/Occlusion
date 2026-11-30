@@ -11,7 +11,7 @@ This shim injects minimal stand-in classes under the affected module paths
 BEFORE `import ragas`. Each stub is injected only when its specific
 submodule is missing, so an existing `langchain_community.llms.VertexAI`
 lazy import is never shadowed. Ragas uses them only for `isinstance` checks
-when classifying LLM backends; our judge path (Bedrock via langchain-aws)
+when classifying LLM backends; our judge path (Cerebras via langchain-openai)
 never touches them. REMOVE this file when a ragas release drops the VertexAI
 imports or realigns with community 0.4.x — the `test_ragas_import` test in
 `tests/eval/` will tell you (it imports ragas both with and without the
